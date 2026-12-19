@@ -225,7 +225,7 @@ jobs:
               main = plistlib.loads(archive.read(prefix + "Info.plist"))
               assert main["CFBundleIdentifier"] == expected, main
               assert main["CFBundleDisplayName"] == "Liberty Mobile", main
-              assert main["CFBundleShortVersionString"] == "0.20.0", main
+              assert main["CFBundleShortVersionString"] == "0.21.0", main
               assert archive.read(prefix + "Assets.car"), "Missing compiled app assets"
               schemes = [s for item in main["CFBundleURLTypes"] for s in item["CFBundleURLSchemes"]]
               assert schemes == ["libertymobile-runtime"], schemes

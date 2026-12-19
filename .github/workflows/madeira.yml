@@ -113,6 +113,27 @@ jobs:
           path: |
             madeira/wine/build-macos
             madeira/wine/build-arm64ec
+      - name: Restore 32-bit Windows runtime
+        id: i386
+        uses: actions/cache/restore@v4
+        with:
+          key: liberty-v1-${{ steps.sdk.outputs.key }}-i386-ddf92babc5ba71f4586cc4713f5a8eb39f63d39b-3d62913b75fb8b21ad6494f9d9f9853b19d9a014-${{ hashFiles('madeira/build/wine-i386/**', 'madeira/build/dxmt-patches/**', 'madeira/tools/build/build-shader-headers.sh') }}
+          path: madeira/app/Madeira/i386-windows
+      - name: Build missing 32-bit Windows runtime
+        if: steps.i386.outputs.cache-hit != 'true'
+        run: |
+          cd madeira
+          bash tools/build/setup-llvm-mingw.sh
+          xcodebuild -downloadComponent MetalToolchain
+          bash tools/build/build-shader-headers.sh
+          bash build/wine-i386/build.sh
+          test -s app/Madeira/i386-windows/ntdll.dll
+      - name: Save 32-bit Windows runtime
+        if: steps.i386.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.i386.outputs.cache-primary-key }}
+          path: madeira/app/Madeira/i386-windows
       - name: Build upstream runtime and IPA
         run: |
           cd madeira

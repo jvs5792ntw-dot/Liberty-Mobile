@@ -63,7 +63,7 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
  UITextView *log=[UITextView new]; log.editable=NO; log.font=[UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightRegular]; log.translatesAutoresizingMaskIntoConstraints=NO;
  [vc.view addSubview:log]; [NSLayoutConstraint activateConstraints:@[[log.topAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.topAnchor constant:60],[log.bottomAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.bottomAnchor],[log.leadingAnchor constraintEqualToAnchor:vc.view.leadingAnchor constant:16],[log.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor constant:-16]]];
  id<MTLDevice> gpu=MTLCreateSystemDefaultDevice();
- log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.17\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
+ log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.18\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
  NSMutableString *report=[log.text mutableCopy];
  [report appendFormat:@"Available process memory: %zu MiB\n",os_proc_available_memory()/1048576];
  NSError *error=nil;
@@ -176,7 +176,8 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
  else { [self inspect:p label:@"MAP_JIT"]; munmap(p,n); }
  [self stage:@"Mapping diagnostics complete"];
  if(!debugged){ [self stage:@"Probe skipped: CS_DEBUGGED not confirmed"]; return; }
- [self stage:@"Madeira-inspired dual-map test"];
+ n *= 16;
+ [self stage:@"Madeira-inspired dual-map test (16 pages)"];
  memory_object_size_t entrySize=n;
  mach_port_t entry=MACH_PORT_NULL;
  kern_return_t kr=mach_make_memory_entry_64(mach_task_self(),&entrySize,0,MAP_MEM_NAMED_CREATE|VM_PROT_READ|VM_PROT_WRITE|VM_PROT_EXECUTE,&entry,MACH_PORT_NULL);
@@ -228,6 +229,22 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
            value=probe();
            [self stage:[NSString stringWithFormat:@"Rewrite execution: %@ (%d)",value==99?@"PASS":@"FAIL",value]];
          }
+       }
+       if(value==99){
+         unsigned passed=0;
+         for(unsigned i=0;i<16;i++){
+           size_t offset=(size_t)i*getpagesize();
+           uint32_t words[]={0x52800000u|((i+100u)<<5),0xd65f03c0};
+           memcpy((void *)(rw+offset),words,sizeof(words));
+           sys_dcache_flush((void *)(rw+offset),sizeof(words));
+           sys_icache_invalidate((void *)(rx+offset),sizeof(words));
+           if(memcmp((void *)(rx+offset),words,sizeof(words))!=0 || ![self inspect:(void *)(rx+offset) label:@"Pool page RX"]) break;
+           [self stage:[NSString stringWithFormat:@"Executing pool page %u",i]];
+           int (*f)(void)=(int (*)(void))(rx+offset);
+           if(f()!=(int)(i+100)) break;
+           passed++;
+         }
+         [self stage:[NSString stringWithFormat:@"Multi-page JIT: %u/16 %@",passed,passed==16?@"PASS":@"FAIL"]];
        }
      }
      vm_deallocate(mach_task_self(),rx,n);

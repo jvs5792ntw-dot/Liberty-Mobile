@@ -1,0 +1,37 @@
+name: Liberty Madeira runtime integration
+on:
+  push:
+    paths:
+      - '.github/workflows/madeira.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: macos-26
+    timeout-minutes: 350
+    steps:
+      - name: Fetch pinned Madeira and its runtime forks
+        run: |
+          git clone https://github.com/willfaust/Madeira.git madeira
+          cd madeira
+          git checkout fbad430410b4075192166172447c859714726de9
+          git submodule update --init --recursive
+          git submodule status --recursive
+      - name: Build upstream runtime and IPA
+        run: |
+          cd madeira
+          xcodebuild -version
+          rustup target add aarch64-apple-ios
+          bash tools/build-ipa.sh
+      - name: Validate package
+        run: |
+          cd madeira
+          test -s dist/Madeira.ipa
+          unzip -tq dist/Madeira.ipa
+          python3 tools/build/runtime-components.py ipa dist/Madeira.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Liberty-Madeira-runtime-baseline
+          path: madeira/dist/Madeira.ipa
+          if-no-files-found: error

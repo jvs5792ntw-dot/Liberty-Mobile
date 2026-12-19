@@ -63,7 +63,7 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
  UITextView *log=[UITextView new]; log.editable=NO; log.font=[UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightRegular]; log.translatesAutoresizingMaskIntoConstraints=NO;
  [vc.view addSubview:log]; [NSLayoutConstraint activateConstraints:@[[log.topAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.topAnchor constant:60],[log.bottomAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.bottomAnchor],[log.leadingAnchor constraintEqualToAnchor:vc.view.leadingAnchor constant:16],[log.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor constant:-16]]];
  id<MTLDevice> gpu=MTLCreateSystemDefaultDevice();
- log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.14\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
+ log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.15\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
  NSMutableString *report=[log.text mutableCopy];
  [report appendFormat:@"Available process memory: %zu MiB\n",os_proc_available_memory()/1048576];
  NSError *error=nil;
@@ -98,8 +98,8 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
  [report appendString:@"JIT: waiting for manual test\n"];
  log.text=report;
  UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
- [button setTitle:@"Test JIT" forState:UIControlStateNormal];
- [button addTarget:self action:@selector(testJIT) forControlEvents:UIControlEventTouchUpInside];
+ [button setTitle:@"Enable JIT (StikDebug)" forState:UIControlStateNormal];
+ [button addTarget:self action:@selector(enableJIT) forControlEvents:UIControlEventTouchUpInside];
  button.translatesAutoresizingMaskIntoConstraints=NO;
  [vc.view addSubview:button];
  [NSLayoutConstraint activateConstraints:@[[button.topAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.topAnchor constant:8],[button.centerXAnchor constraintEqualToAnchor:vc.view.centerXAnchor],[button.heightAnchor constraintEqualToConstant:44]]];
@@ -110,6 +110,24 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
  self.log.text=[self.log.text stringByAppendingFormat:@"%@\n",s];
  [[NSUserDefaults standardUserDefaults] setObject:s forKey:@"jitStage"];
  [[NSUserDefaults standardUserDefaults] synchronize];
+}
+- (void)enableJIT {
+ NSURL *file=[[NSBundle mainBundle] URLForResource:@"madeira-jit" withExtension:@"js"];
+ NSData *data=file?[NSData dataWithContentsOfURL:file]:nil;
+ if(!data.length){[self stage:@"JIT script missing"];return;}
+ NSURLComponents *url=[NSURLComponents new];url.scheme=@"stikdebug";url.host=@"enable-jit";
+ url.queryItems=@[[NSURLQueryItem queryItemWithName:@"bundle-id" value:NSBundle.mainBundle.bundleIdentifier],[NSURLQueryItem queryItemWithName:@"pid" value:[NSString stringWithFormat:@"%d",getpid()]],[NSURLQueryItem queryItemWithName:@"script-data" value:[data base64EncodedStringWithOptions:0]]];
+ [self stage:@"Opening StikDebug with Madeira script"];
+ [UIApplication.sharedApplication openURL:url.URL options:@{} completionHandler:^(BOOL ok){
+   if(!ok){[self stage:@"StikDebug URL failed"];return;}
+   __block int ticks=0;
+   [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer){
+     int mib[]={CTL_KERN,KERN_PROC,KERN_PROC_PID,getpid()};struct kinfo_proc info={0};size_t len=sizeof(info);
+     if(UIApplication.sharedApplication.applicationState==UIApplicationStateActive && sysctl(mib,4,&info,&len,NULL,0)==0 && (info.kp_proc.p_flag&P_TRACED)){
+       [timer invalidate];[self stage:@"Live debugger detected"];[self testJIT];
+     }else if(++ticks>=180){[timer invalidate];[self stage:@"Timed out waiting for live debugger; execution skipped"];}
+   }];
+ }];
 }
 - (void)testJIT {
  int mib[]={CTL_KERN,KERN_PROC,KERN_PROC_PID,getpid()};

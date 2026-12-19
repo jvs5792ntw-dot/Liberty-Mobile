@@ -11,6 +11,19 @@
 #import <mach/mach.h>
 #import <Security/Security.h>
 #import <libkern/OSCacheControl.h>
+static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
+ uint32_t eax=0; size_t pc=0;
+ for(unsigned steps=0;steps<100 && pc<size;steps++){
+   uint8_t op=code[pc++];
+   if(op==0xc3){ *result=eax; return YES; }
+   if(op==0xb8 || op==0x05 || op==0x2d){
+     if(size-pc<4) return NO;
+     uint32_t imm=(uint32_t)code[pc]|((uint32_t)code[pc+1]<<8)|((uint32_t)code[pc+2]<<16)|((uint32_t)code[pc+3]<<24); pc+=4;
+     if(op==0xb8) eax=imm; else if(op==0x05) eax+=imm; else eax-=imm;
+   } else return NO;
+ }
+ return NO;
+}
 @interface App : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @property UITextView *log;
@@ -22,7 +35,7 @@
  UITextView *log=[UITextView new]; log.editable=NO; log.font=[UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightRegular]; log.translatesAutoresizingMaskIntoConstraints=NO;
  [vc.view addSubview:log]; [NSLayoutConstraint activateConstraints:@[[log.topAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.topAnchor constant:60],[log.bottomAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.bottomAnchor],[log.leadingAnchor constraintEqualToAnchor:vc.view.leadingAnchor constant:16],[log.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor constant:-16]]];
  id<MTLDevice> gpu=MTLCreateSystemDefaultDevice();
- log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.9\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
+ log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.10\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
  NSMutableString *report=[log.text mutableCopy];
  [report appendFormat:@"Available process memory: %zu MiB\n",os_proc_available_memory()/1048576];
  NSError *error=nil;
@@ -40,6 +53,12 @@
  self.log=log;
  NSString *previous=[[NSUserDefaults standardUserDefaults] stringForKey:@"jitStage"];
  if(previous) [report appendFormat:@"Previous JIT stage: %@\n",previous];
+ const uint8_t guest[]={0xb8,40,0,0,0,0x05,5,0,0,0,0x2d,3,0,0,0,0xc3};
+ uint32_t result=0;
+ BOOL ok=runX86(guest,sizeof(guest),&result);
+ [report appendFormat:@"x86 interpreter arithmetic: %@ (%u, expected 42)\n",ok && result==42?@"PASS":@"FAIL",result];
+ const uint8_t invalid[]={0xb8,1};
+ [report appendFormat:@"x86 truncated instruction rejection: %@\n",!runX86(invalid,sizeof(invalid),&result)?@"PASS":@"FAIL"];
  [report appendString:@"JIT: waiting for manual test\n"];
  log.text=report;
  UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];

@@ -32,6 +32,12 @@ jobs:
                   grep '__metal_atomic_fetch_add_explicit(out_count' "$src"
               fi''')
           p.write_text(s)
+          p = Path("madeira/tools/build/build-shader-headers.sh")
+          s = p.read_text()
+          old = 'if "__METAL_MEMORY_FLAGS_NONE__" not in s:'
+          assert s.count(old) == 1
+          s = s.replace(old, 'if False:  # macOS 26 runner compiler uses four arguments')
+          p.write_text(s)
           PY
       - name: Select cache keys from actual SDK and pinned sources
         id: sdk
@@ -95,7 +101,10 @@ jobs:
             madeira/wine/build-arm64ec
       - name: Build Wine independently
         if: steps.wine.outputs.cache-hit != 'true'
-        run: cd madeira && bash tools/build/build-wine.sh
+        run: |
+          cd madeira
+          bash tools/build/setup-llvm-mingw.sh
+          bash tools/build/build-wine.sh
       - name: Save Wine before remaining build
         if: steps.wine.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4

@@ -106,7 +106,10 @@ jobs:
           (root / "Madeira/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png").write_bytes(icon)
           PY
       - name: Integrate the Liberty Mobile launcher
-        run: python3 RuntimeUI/integrate.py madeira
+        run: |
+          python3 RuntimeUI/integrate.py madeira
+          xcrun swiftc -frontend -parse madeira/app/Madeira/Library.swift
+          xcrun swiftc -frontend -parse madeira/app/Madeira/ContentView.swift
       - name: Select cache keys from actual SDK and pinned sources
         id: sdk
         run: |
@@ -222,7 +225,7 @@ jobs:
               main = plistlib.loads(archive.read(prefix + "Info.plist"))
               assert main["CFBundleIdentifier"] == expected, main
               assert main["CFBundleDisplayName"] == "Liberty Mobile", main
-              assert main["CFBundleShortVersionString"] == "0.19.0", main
+              assert main["CFBundleShortVersionString"] == "0.20.0", main
               assert archive.read(prefix + "Assets.car"), "Missing compiled app assets"
               schemes = [s for item in main["CFBundleURLTypes"] for s in item["CFBundleURLSchemes"]]
               assert schemes == ["libertymobile-runtime"], schemes

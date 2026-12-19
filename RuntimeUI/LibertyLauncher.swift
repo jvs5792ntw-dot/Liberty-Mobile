@@ -4,13 +4,14 @@ import SwiftUI
 import UIKit
 
 private enum LibertyPreset: String, CaseIterable, Identifiable {
-    case economy, balanced, performance
+    case economy, balanced, performance, custom
     var id: String { rawValue }
     var name: String {
         switch self {
         case .economy: return "Économie"
         case .balanced: return "Équilibré"
         case .performance: return "Performance"
+        case .custom: return "Personnalisé"
         }
     }
     var fps: Int {
@@ -18,6 +19,7 @@ private enum LibertyPreset: String, CaseIterable, Identifiable {
         case .economy: return 30
         case .balanced: return 40
         case .performance: return 60
+        case .custom: return 0
         }
     }
     var fpsMode: Int {
@@ -25,6 +27,7 @@ private enum LibertyPreset: String, CaseIterable, Identifiable {
         case .economy: return 3
         case .balanced: return 4
         case .performance: return 1
+        case .custom: return 4
         }
     }
     var resolution: String { self == .balanced ? "1280x720" : "960x540" }
@@ -33,6 +36,7 @@ private enum LibertyPreset: String, CaseIterable, Identifiable {
         case .economy: return "leaf"
         case .balanced: return "gauge.with.dots.needle.50percent"
         case .performance: return "bolt.fill"
+        case .custom: return "slider.horizontal.3"
         }
     }
     var color: Color {
@@ -40,30 +44,56 @@ private enum LibertyPreset: String, CaseIterable, Identifiable {
         case .economy: return Color(red: 0.55, green: 0.80, blue: 0.51)
         case .balanced: return Color(red: 0.39, green: 0.89, blue: 0.77)
         case .performance: return Color(red: 0.99, green: 0.66, blue: 0.39)
+        case .custom: return Color(red: 0.68, green: 0.73, blue: 0.99)
         }
     }
-    func configure(_ entry: LibraryEntry, hud: Bool) -> LibraryEntry {
-        var copy = entry
-        copy.resolution = resolution
-        copy.fpsMode = fpsMode
-        copy.performance = hud
-        return copy
-    }
+
 }
 
 private struct LibertyLauncher: View {
     let entry: LibraryEntry?
     let jitReady: Bool
     let busy: Bool
-    let launch: (LibraryEntry) -> Void
+    let launch: (LibraryEntry, LibertyGameOptions) -> Void
     let add: () -> Void
-    let details: (LibraryEntry) -> Void
-    let openLibrary: () -> Void
-    let openSettings: () -> Void
     let enableJIT: () -> Void
     @AppStorage("liberty.performance.preset") private var presetName = LibertyPreset.balanced.rawValue
-    @AppStorage("liberty.performance.hud") private var showHUD = false
+    @AppStorage(LibertyProfileStore.key) private var customData = Data()
+    @ObservedObject private var jit = JITCoordinator.shared
     @State private var page: Page = .play
+    @State private var category = "Affichage"
+    private var gameKey: String { entry?.id.uuidString ?? "pending" }
+    private var baseOptions: LibertyGameOptions { entry.map { LibertyGameOptions(entry: $0) } ?? LibertyGameOptions() }
+    private var savedOptions: LibertyGameOptions? {
+        let profiles = LibertyProfileStore.read(customData)
+        return profiles[gameKey] ?? profiles["pending"]
+    }
+    private var activeOptions: LibertyGameOptions {
+        if preset == .custom { return savedOptions ?? baseOptions }
+        // Presets own their FPS and resolution; retain the stored engine options.
+        var options = baseOptions
+        options.fpsMode = preset.fpsMode
+        options.resolution = preset.resolution
+        return options
+    }
+    private func choose(_ profile: LibertyPreset) {
+        if profile == .custom {
+            if savedOptions == nil {
+                customData = LibertyProfileStore.write(activeOptions, id: gameKey, data: customData)
+            }
+            page = .settings
+        }
+        presetName = profile.rawValue
+    }
+    private func binding<T: Equatable>(_ key: WritableKeyPath<LibertyGameOptions, T>) -> Binding<T> {
+        Binding(get: { activeOptions[keyPath: key] }, set: { value in
+            var edited = activeOptions
+            guard edited[keyPath: key] != value else { return }
+            edited[keyPath: key] = value
+            customData = LibertyProfileStore.write(edited, id: gameKey, data: customData)
+            presetName = LibertyPreset.custom.rawValue
+        })
+    }
 
     private enum Page: String, CaseIterable {
         case play = "Jouer", data = "Données", settings = "Réglages"
@@ -96,9 +126,13 @@ private struct LibertyLauncher: View {
                 VStack(spacing: 0) {
                     header(wide: wide)
                     if wide {
-                        Spacer(minLength: 12)
-                        content(wide: true)
-                        Spacer(minLength: 10)
+                        if page == .settings {
+                            content(wide: true).frame(maxHeight: .infinity, alignment: .top)
+                        } else {
+                            Spacer(minLength: 6)
+                            content(wide: true)
+                            Spacer(minLength: 6)
+                        }
                     } else {
                         ScrollView {
                             content(wide: false).padding(.vertical, 22)
@@ -112,7 +146,6 @@ private struct LibertyLauncher: View {
                 .padding(.bottom, 6)
                 .frame(width: geometry.size.width, height: geometry.size.height)
             }
-            .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
             .statusBarHidden(wide)
         }
@@ -215,7 +248,7 @@ private struct LibertyLauncher: View {
             Text("Édition PC • Histoire originale")
                 .font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.65))
             Button {
-                if let entry { launch(preset.configure(entry, hud: showHUD)) } else { page = .data }
+                if let entry { launch(entry, activeOptions) } else { page = .data }
             } label: {
                 HStack {
                     Image(systemName: busy ? "hourglass" : (entry == nil ? "folder.badge.plus" : "play.fill"))
@@ -232,8 +265,8 @@ private struct LibertyLauncher: View {
             .disabled(busy)
             .opacity(busy ? 0.65 : 1)
             .padding(.top, 4)
-            if let entry {
-                Button { details(entry) } label: {
+            if entry != nil {
+                Button { page = .settings } label: {
                     Label("Options du jeu", systemImage: "slider.horizontal.3")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.76))
@@ -255,7 +288,7 @@ private struct LibertyLauncher: View {
                     .foregroundStyle(.white.opacity(0.62))
             }
             if wide {
-                HStack(spacing: 8) {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                     ForEach(LibertyPreset.allCases) { profile in profileCard(profile, compact: true) }
                 }
             } else {
@@ -272,32 +305,30 @@ private struct LibertyLauncher: View {
     private func profileCard(_ profile: LibertyPreset, compact: Bool) -> some View {
         let chosen = profile == preset
         return Button {
-            presetName = profile.rawValue
+            choose(profile)
         } label: {
             Group {
                 if compact {
-                    VStack(alignment: .leading, spacing: 9) {
-                        HStack {
-                            Image(systemName: profile.image).font(.system(size: 19, weight: .semibold))
-                            Spacer(minLength: 2)
-                            Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 14))
+                    HStack(spacing: 9) {
+                        Image(systemName: profile.image).font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(profile.color)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(profile.name).font(.system(size: 13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                            Text(profileResolution(profile)).font(.system(size: 10)).foregroundStyle(.white.opacity(0.65))
+                            fpsLabel(profile)
                         }
-                        .foregroundStyle(chosen ? profile.color : .white.opacity(0.65))
                         Spacer(minLength: 0)
-                        fpsLabel(profile)
-                        Text(profile.name).font(.system(size: 12, weight: .bold)).lineLimit(1).minimumScaleFactor(0.72)
-                        Text(profile.resolution.replacingOccurrences(of: "x", with: " × "))
-                            .font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.63)).lineLimit(1)
+                        Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(chosen ? profile.color : .white.opacity(0.5))
                     }
-                    .padding(12).frame(maxWidth: .infinity, minHeight: 128, maxHeight: 156, alignment: .leading)
+                    .padding(9).frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
                 } else {
                     HStack(spacing: 14) {
                         Image(systemName: profile.image).font(.system(size: 22, weight: .semibold))
                             .foregroundStyle(profile.color).frame(width: 36)
                         VStack(alignment: .leading, spacing: 6) {
                             Text(profile.name).font(.system(size: 15, weight: .bold))
-                            Text(profile.resolution.replacingOccurrences(of: "x", with: " × "))
+                            Text(profileResolution(profile))
                                 .font(.system(size: 11)).foregroundStyle(.white.opacity(0.65))
                         }
                         Spacer()
@@ -320,16 +351,19 @@ private struct LibertyLauncher: View {
             .contentShape(RoundedRectangle(cornerRadius: 13))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(profile.name), limite \(profile.fps) images par seconde, \(profile.resolution)")
+        .accessibilityLabel("\(profile.name), \(profileFPS(profile)), \(profileResolution(profile))")
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
+    private func profileResolution(_ profile: LibertyPreset) -> String {
+        (profile == .custom ? (savedOptions ?? activeOptions).resolution : profile.resolution).replacingOccurrences(of: "x", with: " × ")
+    }
+    private func profileFPS(_ profile: LibertyPreset) -> String {
+        LibertyGameOptions.fpsText(profile == .custom ? (savedOptions ?? activeOptions).fpsMode : profile.fpsMode)
+    }
     private func fpsLabel(_ profile: LibertyPreset) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 3) {
-            Text(String(profile.fps)).font(.system(size: 34, weight: .heavy, design: .rounded)).monospacedDigit()
-            Text("FPS").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.65))
-        }
-        .lineLimit(1).minimumScaleFactor(0.7)
+        Text(profileFPS(profile)).font(.system(size: 19, weight: .heavy, design: .rounded))
+            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
     }
 
     private func dataPanel(wide: Bool) -> some View {
@@ -350,9 +384,8 @@ private struct LibertyLauncher: View {
             }
             HStack(spacing: 10) {
                 action("Choisir l’exécutable", icon: "folder", primary: true, action: add)
-                action("Bibliothèque", icon: "square.grid.2x2", primary: false, action: openLibrary)
             }
-            if let entry { action("Options et sauvegardes", icon: "slider.horizontal.3", primary: false) { details(entry) } }
+            if entry != nil { action("Options du jeu", icon: "slider.horizontal.3", primary: false) { page = .settings } }
         }
         .padding(18).frame(maxWidth: 640, alignment: .leading)
         .background(ink.opacity(0.86), in: RoundedRectangle(cornerRadius: 18))
@@ -361,22 +394,84 @@ private struct LibertyLauncher: View {
     }
 
     private func settingsPanel(wide: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Réglages").font(.system(size: 26, weight: .bold))
+        VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Image(systemName: "bolt.fill").foregroundStyle(jitReady ? accent : .orange)
-                Text(jitReady ? "JIT prêt" : "JIT non prêt").font(.system(size: 15, weight: .medium))
+                Text("Réglages").font(.system(size: 25, weight: .bold))
                 Spacer()
-                if !jitReady { action("Activer", icon: "bolt", primary: true, action: enableJIT) }
+                Label(preset.name, systemImage: preset.image).font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(preset.color)
             }
-            Toggle("Afficher les FPS en jeu", isOn: $showHUD).tint(accent)
-                .font(.system(size: 15, weight: .medium))
-            action("Réglages avancés du moteur", icon: "gearshape", primary: false, action: openSettings)
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(["Affichage", "Moteur", "Commandes", "JIT", "À propos"], id: \.self) { item in
+                        Button { category = item } label: {
+                            Text(item).font(.system(size: 13, weight: .semibold)).padding(10)
+                                .foregroundStyle(category == item ? ink : .white)
+                                .background(category == item ? accent : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }.scrollIndicators(.hidden)
+            if wide {
+                ScrollView { settingsRows }.scrollIndicators(.hidden)
+            } else {
+                settingsRows
+            }
         }
-        .padding(18).frame(maxWidth: 640, alignment: .leading)
-        .background(ink.opacity(0.86), in: RoundedRectangle(cornerRadius: 18))
+        .padding(14).frame(maxWidth: 720, alignment: .leading)
+        .background(ink.opacity(0.92), in: RoundedRectangle(cornerRadius: 18))
         .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.13), lineWidth: 1) }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity)
+    }
+    private func choices<T: Hashable>(_ key: KeyPath<LibertyGameOptions,T>, _ values: [(T,String)]) -> [(T,String)] {
+        let current = activeOptions[keyPath: key]
+        return values.contains { $0.0 == current } ? values : values + [(current, String(describing: current))]
+    }
+    @ViewBuilder private var settingsRows: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            switch category {
+            case "Moteur":
+                LibertyChoice(title: "Cœurs CPU", value: binding(\.cpu), choices: choices(\.cpu, [(0,"Auto"),(2,"2"),(4,"4"),(6,"6"),(8,"8")]))
+                LibertyChoice(title: "Mémoire vidéo (Mo)", value: binding(\.vram), choices: choices(\.vram, [(0,"Auto"),(512,"512"),(1024,"1024"),(2048,"2048"),(3072,"3072"),(4096,"4096")]))
+                LibertyChoice(title: "Cache JIT (Mo)", value: binding(\.pool), choices: choices(\.pool, [(0,"Auto"),(256,"256"),(512,"512"),(640,"640"),(768,"768"),(1024,"1024"),(1152,"1152")]))
+                LibertyChoice(title: "Direct3D 9", value: binding(\.d3d9), choices: choices(\.d3d9, [("","DXMT auto"),("native","DXMT natif")]))
+                LibertyChoice(title: "Filtrage anisotrope", value: binding(\.aniso), choices: choices(\.aniso, [(0,"Auto"),(1,"1×"),(2,"2×"),(4,"4×"),(8,"8×")]))
+                LibertyChoice(title: "Précision x87", value: binding(\.x87), choices: [("automatic","Auto"),("reduced","Réduite"),("full","Complète")])
+                LibertyToggle(title: "AVX", value: binding(\.avx))
+                LibertyToggle(title: "Wine VCRT", value: binding(\.wineVCRT))
+                LibertyToggle(title: "Synchronisation rapide", value: binding(\.sync))
+                LibertyToggle(title: "Démarrer les services Wine", value: binding(\.services))
+                LibertyToggle(title: "Bureau virtuel", value: binding(\.desktop))
+                Text("Arguments de lancement").font(.caption).foregroundStyle(LibertyTheme.muted)
+                TextField("Arguments facultatifs", text: binding(\.arguments)).textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                LibertyToggle(title: "Journal en jeu", value: binding(\.logs))
+            case "Commandes":
+                LibertyToggle(title: "Commandes tactiles", value: binding(\.touch))
+                slider("Taille", value: binding(\.controlSize), range: 0.5...2)
+                slider("Opacité", value: binding(\.opacity), range: 0.1...1)
+                LibertyChoice(title: "Mode manette", value: binding(\.controller), choices: choices(\.controller, [("","Auto"),("dinput","XInput + DirectInput"),("keys","Clavier / souris")]))
+            case "JIT":
+                Label(jitReady ? "JIT prêt" : "JIT à activer", systemImage: "bolt.fill").font(.headline)
+                action("Activer le JIT", icon: "bolt", primary: true, action: enableJIT)
+                action("Configuration du JIT", icon: "gearshape", primary: false) { jit.showSetup = true }
+            case "À propos":
+                Text("Liberty Mobile 0.20").font(.headline)
+                Text("Interface indépendante. Moteur de compatibilité : Madeira et ses contributeurs, FEX, Wine et DXMT. Les licences d’origine sont conservées.")
+                    .font(.subheadline).foregroundStyle(LibertyTheme.muted)
+                Link("Projet moteur et licences", destination: URL(string: "https://github.com/willfaust/Madeira")!).tint(accent)
+            default:
+                LibertyChoice(title: "Limite FPS", value: binding(\.fpsMode), choices: LibertyGameOptions.fpsChoices)
+                LibertyChoice(title: "Résolution", value: binding(\.resolution), choices: choices(\.resolution, ["640x360","800x450","960x540","1024x576","1280x720","1600x900","1920x1080"].map { ($0, $0.replacingOccurrences(of: "x", with: " × ")) }))
+                LibertyChoice(title: "Affichage", value: binding(\.display), choices: LibertyGameOptions.displayChoices)
+                LibertyToggle(title: "Afficher les FPS", value: binding(\.hud))
+            }
+        }.padding(.bottom, 4)
+    }
+    private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack { Text(title); Spacer(); Text("\(Int(value.wrappedValue * 100)) %").monospacedDigit() }.font(.caption)
+            Slider(value: value, in: range, step: 0.05).tint(accent)
+        }.padding(10).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 9))
     }
 
     private func action(_ title: String, icon: String, primary: Bool, action: @escaping () -> Void) -> some View {

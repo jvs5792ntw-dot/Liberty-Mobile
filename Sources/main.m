@@ -9,11 +9,10 @@
 #import <sys/proc.h>
 #import <dlfcn.h>
 #import <mach/mach.h>
-#import <mach/mach_vm.h>
 #import <Security/Security.h>
 #import <libkern/OSCacheControl.h>
 @interface App : UIResponder <UIApplicationDelegate>
-@property UIWindow *window;
+@property (nonatomic, strong) UIWindow *window;
 @property UITextView *log;
 @end
 @implementation App

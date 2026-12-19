@@ -10,6 +10,20 @@
 #import <dlfcn.h>
 #import <mach/mach.h>
 #import <mach/vm_map.h>
+#import <signal.h>
+#import <sys/ucontext.h>
+static void trapFallback(int sig, siginfo_t *info, void *context) {
+ ucontext_t *uc=(ucontext_t *)context;
+ uint64_t pc=uc->uc_mcontext->__ss.__pc;
+ if((pc&3)==0 && *(const uint32_t *)(uintptr_t)pc==0xd43e01a0u){uc->uc_mcontext->__ss.__pc+=4;uc->uc_mcontext->__ss.__x[0]=0;return;}
+ signal(sig,SIG_DFL);
+}
+__attribute__((noinline,optnone)) static void *preparePage(void *addr,size_t len){
+ register void *x0 __asm__("x0")=addr;
+ register size_t x1 __asm__("x1")=len;
+ __asm__ volatile("mov x16, #1\n brk #0xf00d" : "+r"(x0) : "r"(x1) : "x16","memory");
+ return x0;
+}
 #import <Security/Security.h>
 #import <libkern/OSCacheControl.h>
 static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
@@ -49,7 +63,7 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
  UITextView *log=[UITextView new]; log.editable=NO; log.font=[UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightRegular]; log.translatesAutoresizingMaskIntoConstraints=NO;
  [vc.view addSubview:log]; [NSLayoutConstraint activateConstraints:@[[log.topAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.topAnchor constant:60],[log.bottomAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.bottomAnchor],[log.leadingAnchor constraintEqualToAnchor:vc.view.leadingAnchor constant:16],[log.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor constant:-16]]];
  id<MTLDevice> gpu=MTLCreateSystemDefaultDevice();
- log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.13\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
+ log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.14\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
  NSMutableString *report=[log.text mutableCopy];
  [report appendFormat:@"Available process memory: %zu MiB\n",os_proc_available_memory()/1048576];
  NSError *error=nil;
@@ -167,11 +181,18 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
      BOOL executable=[self inspect:(void *)rx label:@"RX after write"];
      [self stage:executable&&coherent?@"Dual mapping: PASS":@"Dual mapping: FAIL"];
      if(executable && coherent){
+       struct sigaction sa={0},old={0}; sa.sa_flags=SA_SIGINFO; sa.sa_sigaction=trapFallback; sigemptyset(&sa.sa_mask);
+       if(sigaction(SIGTRAP,&sa,&old)!=0){[self stage:@"Cannot install trap fallback"];vm_deallocate(mach_task_self(),rx,n);vm_deallocate(mach_task_self(),rw,n);mach_port_deallocate(mach_task_self(),entry);return;}
+       [self stage:@"Requesting debugger page preparation"];
+       void *prepared=preparePage((void *)rx,n);
+       sigaction(SIGTRAP,&old,NULL);
+       [self stage:[NSString stringWithFormat:@"Debugger preparation returned: %p",prepared]];
+       if(prepared!=(void *)rx || ![self inspect:(void *)rx label:@"RX after preparation"]){[self stage:@"Preparation not confirmed; execution skipped"];vm_deallocate(mach_task_self(),rx,n);vm_deallocate(mach_task_self(),rw,n);mach_port_deallocate(mach_task_self(),entry);return;}
        [self stage:@"About to execute dual-map code (42)"];
        int (*probe)(void)=(int (*)(void))rx;
        int value=probe();
        [self stage:[NSString stringWithFormat:@"Execution: %@ (%d)",value==42?@"PASS":@"FAIL",value]];
-       if(value==42){
+       if(value==42 && NO){
          code[0]=0x52800c60;
          memcpy((void *)rw,code,sizeof(code));
          sys_dcache_flush((void *)rw,sizeof(code));

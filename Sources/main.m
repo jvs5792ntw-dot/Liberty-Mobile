@@ -9,6 +9,7 @@
 #import <sys/proc.h>
 #import <dlfcn.h>
 #import <mach/mach.h>
+#import <mach/vm_map.h>
 #import <Security/Security.h>
 #import <libkern/OSCacheControl.h>
 static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
@@ -48,7 +49,7 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
  UITextView *log=[UITextView new]; log.editable=NO; log.font=[UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightRegular]; log.translatesAutoresizingMaskIntoConstraints=NO;
  [vc.view addSubview:log]; [NSLayoutConstraint activateConstraints:@[[log.topAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.topAnchor constant:60],[log.bottomAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.bottomAnchor],[log.leadingAnchor constraintEqualToAnchor:vc.view.leadingAnchor constant:16],[log.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor constant:-16]]];
  id<MTLDevice> gpu=MTLCreateSystemDefaultDevice();
- log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.11\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
+ log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.12\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
  NSMutableString *report=[log.text mutableCopy];
  [report appendFormat:@"Available process memory: %zu MiB\n",os_proc_available_memory()/1048576];
  NSError *error=nil;
@@ -143,22 +144,34 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
  else { [self inspect:p label:@"MAP_JIT"]; munmap(p,n); }
  [self stage:@"Mapping diagnostics complete"];
  if(!debugged){ [self stage:@"Probe skipped: CS_DEBUGGED not confirmed"]; return; }
- for(int mode=0;mode<3;mode++){
-   void *q=mmap(NULL,n,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
-   if(q==MAP_FAILED){ [self stage:@"Probe allocation failed"]; continue; }
-   [self stage:[NSString stringWithFormat:@"Probe %d (%@)",mode,(@[@"untouched",@"data write",@"instruction write"])[mode]]];
-   [self inspect:q label:@"Before write"];
-   if(mode==1) *((volatile uint32_t *)q)=0x12345678;
-   if(mode==2){ uint32_t code[]={0x52800540,0xd65f03c0}; memcpy(q,code,sizeof(code)); }
-   [self inspect:q label:@"After write"];
-   int rc=mprotect(q,n,PROT_READ|PROT_EXEC);
-   [self stage:[NSString stringWithFormat:@"mprotect: %@",rc==0?@"OK":[NSString stringWithUTF8String:strerror(errno)]]];
-   [self inspect:q label:@"After RX"];
-   sys_icache_invalidate(q,8);
-   [self inspect:q label:@"After cache sync"];
-   munmap(q,n);
+ [self stage:@"Madeira-inspired dual-map test"];
+ memory_object_size_t entrySize=n;
+ mach_port_t entry=MACH_PORT_NULL;
+ kern_return_t kr=mach_make_memory_entry_64(mach_task_self(),&entrySize,0,MAP_MEM_NAMED_CREATE|VM_PROT_READ|VM_PROT_WRITE|VM_PROT_EXECUTE,&entry,MACH_PORT_NULL);
+ [self stage:[NSString stringWithFormat:@"Named memory entry: %d",kr]];
+ if(kr!=KERN_SUCCESS) return;
+ vm_address_t rw=0,rx=0;
+ kr=vm_map(mach_task_self(),&rw,n,0,VM_FLAGS_ANYWHERE,entry,0,FALSE,VM_PROT_READ|VM_PROT_WRITE,VM_PROT_READ|VM_PROT_WRITE,VM_INHERIT_DEFAULT);
+ [self stage:[NSString stringWithFormat:@"RW alias: %d",kr]];
+ if(kr==KERN_SUCCESS){
+   kr=vm_map(mach_task_self(),&rx,n,0,VM_FLAGS_ANYWHERE,entry,0,FALSE,VM_PROT_READ|VM_PROT_EXECUTE,VM_PROT_READ|VM_PROT_WRITE|VM_PROT_EXECUTE,VM_INHERIT_DEFAULT);
+   [self stage:[NSString stringWithFormat:@"RX alias: %d",kr]];
+   if(kr==KERN_SUCCESS){
+     [self inspect:(void *)rx label:@"RX before write"];
+     uint32_t code[]={0x52800540,0xd65f03c0};
+     memcpy((void *)rw,code,sizeof(code));
+     sys_dcache_flush((void *)rw,sizeof(code));
+     sys_icache_invalidate((void *)rx,sizeof(code));
+     BOOL coherent=memcmp((void *)rx,code,sizeof(code))==0;
+     [self stage:coherent?@"Alias coherence: PASS":@"Alias coherence: FAIL"];
+     BOOL executable=[self inspect:(void *)rx label:@"RX after write"];
+     [self stage:executable&&coherent?@"Dual mapping: PASS (execution not tested)":@"Dual mapping: FAIL"];
+     vm_deallocate(mach_task_self(),rx,n);
+   }
+   vm_deallocate(mach_task_self(),rw,n);
  }
- [self stage:@"Diagnostics complete; no generated code executed"];
+ mach_port_deallocate(mach_task_self(),entry);
+ [self stage:@"Dual-map diagnostics complete"];
 }
 
 - (BOOL)inspect:(void *)p label:(NSString *)label {

@@ -39,6 +39,67 @@ jobs:
           s = s.replace(old, 'if False:  # macOS 26 runner compiler uses four arguments')
           p.write_text(s)
           PY
+      - name: Give Liberty Mobile its own app identity
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import plistlib, struct, zlib
+          root = Path("madeira/app")
+          project = root / "Madeira.xcodeproj/project.pbxproj"
+          s = project.read_text()
+          old = "MADEIRA_BUNDLE_IDENTIFIER = com.willfaust.madeora;"
+          assert s.count(old) == 2
+          project.write_text(s.replace(old, "MADEIRA_BUNDLE_IDENTIFIER = com.libertymobile.runtime;"))
+          for folder, name in [("Madeira", "Liberty Mobile"), ("MadeiraJITHelper", "Liberty JIT Helper"), ("MadeiraMemoryHost", "Liberty Memory")]:
+              p = root / folder / "Info.plist"
+              if folder != "Madeira":
+                  source = p.read_text()
+                  old_name = {"MadeiraJITHelper": "Madeira JIT Helper", "MadeiraMemoryHost": "Madeira Memory"}[folder]
+                  assert source.count("<string>" + old_name + "</string>") == 1
+                  p.write_text(source.replace("<string>" + old_name + "</string>", "<string>" + name + "</string>"))
+                  continue
+              data = plistlib.loads(p.read_bytes())
+              data["CFBundleDisplayName"] = name
+              if folder == "Madeira":
+                  data["CFBundleURLTypes"][0]["CFBundleURLSchemes"] = ["libertymobile-runtime"]
+                  for item in data["CFBundleDocumentTypes"]:
+                      item["CFBundleTypeName"] = "Liberty game setup"
+                      item["LSItemContentTypes"] = ["app.libertymobile.runtime.setup"]
+                  for item in data["UTExportedTypeDeclarations"]:
+                      item["UTTypeIdentifier"] = "app.libertymobile.runtime.setup"
+                      item["UTTypeDescription"] = "Liberty game setup"
+                      item["UTTypeTagSpecification"]["public.filename-extension"] = ["libertysetup"]
+                  data["NSLocalNetworkUsageDescription"] = "Liberty Mobile uses the local network for JIT pairing and game transfers."
+              p.write_bytes(plistlib.dumps(data, sort_keys=False))
+          for file in ["MadeiraApp.swift", "JITNetwork.swift", "GameSetupShare.swift", "SavesAndShortcuts.swift", "ContentView.swift"]:
+              p = root / "Madeira" / file
+              s = p.read_text()
+              s = s.replace("madeira://", "libertymobile-runtime://")
+              for prefix in ['scheme = ', 'scheme == ', 'scheme?.lowercased() == ']:
+                  s = s.replace(prefix + '"madeira"', prefix + '"libertymobile-runtime"')
+              s = s.replace('"app.madeira.setup"', '"app.libertymobile.runtime.setup"').replace("madeirasetup", "libertysetup")
+              p.write_text(s)
+          # Original LM icon; do not reuse the upstream application's icon.
+          size = 1024
+          def chunk(kind, data):
+              return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+          rows = []
+          for y in range(size):
+              row = bytearray([0])
+              for x in range(size):
+                  accent = (x + y) // 64
+                  rgb = (9 + accent, 22 + accent, 35 + accent)
+                  l = (220 <= x < 290 and 310 <= y < 710) or (220 <= x < 455 and 640 <= y < 710)
+                  m = (490 <= x < 560 and 310 <= y < 710) or (745 <= x < 815 and 310 <= y < 710)
+                  m = m or (490 <= x < 655 and abs(y - (330 + (x - 510))) < 45)
+                  m = m or (650 <= x < 815 and abs(y - (475 - (x - 650))) < 45)
+                  if l or m:
+                      rgb = (233, 249, 244) if l else (92, 232, 194)
+                  row.extend(rgb)
+              rows.append(row)
+          icon = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b"")
+          (root / "Madeira/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png").write_bytes(icon)
+          PY
       - name: Select cache keys from actual SDK and pinned sources
         id: sdk
         run: |
@@ -146,8 +207,29 @@ jobs:
           test -s dist/Madeira.ipa
           unzip -tq dist/Madeira.ipa
           python3 tools/build/runtime-components.py ipa dist/Madeira.ipa
+          python3 - <<'PY'
+          import plistlib, zipfile
+          prefix = "Payload/Madeira.app/"
+          expected = "com.libertymobile.runtime"
+          with zipfile.ZipFile("dist/Madeira.ipa") as archive:
+              main = plistlib.loads(archive.read(prefix + "Info.plist"))
+              assert main["CFBundleIdentifier"] == expected, main
+              assert main["CFBundleDisplayName"] == "Liberty Mobile", main
+              schemes = [s for item in main["CFBundleURLTypes"] for s in item["CFBundleURLSchemes"]]
+              assert schemes == ["libertymobile-runtime"], schemes
+              extensions = []
+              for path in archive.namelist():
+                  if path.startswith(prefix) and path.endswith(".appex/Info.plist"):
+                      data = plistlib.loads(archive.read(path))
+                      identifier = data["CFBundleIdentifier"]
+                      assert identifier.startswith(expected + "."), (path, identifier)
+                      extensions.append(identifier)
+              assert expected + ".JITHelper" in extensions, extensions
+              print("Verified distinct Liberty Mobile identity:", expected, extensions)
+          PY
+          mv dist/Madeira.ipa dist/Liberty-Mobile-runtime.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: Liberty-Madeira-runtime-baseline
-          path: madeira/dist/Madeira.ipa
+          name: Liberty-Mobile-runtime
+          path: madeira/dist/Liberty-Mobile-runtime.ipa
           if-no-files-found: error

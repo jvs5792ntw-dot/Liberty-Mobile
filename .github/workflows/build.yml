@@ -2,6 +2,8 @@ name: Build unsigned IPA
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: macos-15
@@ -20,8 +22,8 @@ jobs:
           <key>CFBundleExecutable</key><string>LibertyMobile</string>
           <key>CFBundleName</key><string>Liberty Mobile</string>
           <key>CFBundlePackageType</key><string>APPL</string>
-          <key>CFBundleVersion</key><string>1</string>
-          <key>CFBundleShortVersionString</key><string>0.1</string>
+          <key>CFBundleVersion</key><string>2</string>
+          <key>CFBundleShortVersionString</key><string>0.2</string>
           <key>MinimumOSVersion</key><string>17.0</string>
           <key>UILaunchScreen</key><dict/>
           <key>UIDeviceFamily</key><array><integer>1</integer></array>
@@ -33,3 +35,10 @@ jobs:
         with:
           name: LibertyMobile-unsigned
           path: LibertyMobile.ipa
+      - name: Publish IPA
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v0.2 >/dev/null 2>&1 || gh release create v0.2 --target "$GITHUB_SHA" --title "Liberty Mobile 0.2" --notes "Memory, executable mapping and Metal diagnostics. Unsigned IPA."
+          gh release upload v0.2 LibertyMobile.ipa --clobber

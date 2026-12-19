@@ -49,7 +49,7 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
  UITextView *log=[UITextView new]; log.editable=NO; log.font=[UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightRegular]; log.translatesAutoresizingMaskIntoConstraints=NO;
  [vc.view addSubview:log]; [NSLayoutConstraint activateConstraints:@[[log.topAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.topAnchor constant:60],[log.bottomAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.bottomAnchor],[log.leadingAnchor constraintEqualToAnchor:vc.view.leadingAnchor constant:16],[log.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor constant:-16]]];
  id<MTLDevice> gpu=MTLCreateSystemDefaultDevice();
- log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.12\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
+ log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.13\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
  NSMutableString *report=[log.text mutableCopy];
  [report appendFormat:@"Available process memory: %zu MiB\n",os_proc_available_memory()/1048576];
  NSError *error=nil;
@@ -165,7 +165,24 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
      BOOL coherent=memcmp((void *)rx,code,sizeof(code))==0;
      [self stage:coherent?@"Alias coherence: PASS":@"Alias coherence: FAIL"];
      BOOL executable=[self inspect:(void *)rx label:@"RX after write"];
-     [self stage:executable&&coherent?@"Dual mapping: PASS (execution not tested)":@"Dual mapping: FAIL"];
+     [self stage:executable&&coherent?@"Dual mapping: PASS":@"Dual mapping: FAIL"];
+     if(executable && coherent){
+       [self stage:@"About to execute dual-map code (42)"];
+       int (*probe)(void)=(int (*)(void))rx;
+       int value=probe();
+       [self stage:[NSString stringWithFormat:@"Execution: %@ (%d)",value==42?@"PASS":@"FAIL",value]];
+       if(value==42){
+         code[0]=0x52800c60;
+         memcpy((void *)rw,code,sizeof(code));
+         sys_dcache_flush((void *)rw,sizeof(code));
+         sys_icache_invalidate((void *)rx,sizeof(code));
+         if(memcmp((void *)rx,code,sizeof(code))==0 && [self inspect:(void *)rx label:@"RX after rewrite"]){
+           [self stage:@"About to execute rewritten code (99)"];
+           value=probe();
+           [self stage:[NSString stringWithFormat:@"Rewrite execution: %@ (%d)",value==99?@"PASS":@"FAIL",value]];
+         }
+       }
+     }
      vm_deallocate(mach_task_self(),rx,n);
    }
    vm_deallocate(mach_task_self(),rw,n);

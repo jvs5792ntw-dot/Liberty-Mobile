@@ -22,7 +22,7 @@
  UITextView *log=[UITextView new]; log.editable=NO; log.font=[UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightRegular]; log.translatesAutoresizingMaskIntoConstraints=NO;
  [vc.view addSubview:log]; [NSLayoutConstraint activateConstraints:@[[log.topAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.topAnchor constant:60],[log.bottomAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.bottomAnchor],[log.leadingAnchor constraintEqualToAnchor:vc.view.leadingAnchor constant:16],[log.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor constant:-16]]];
  id<MTLDevice> gpu=MTLCreateSystemDefaultDevice();
- log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.7\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
+ log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.8\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
  NSMutableString *report=[log.text mutableCopy];
  [report appendFormat:@"Available process memory: %zu MiB\n",os_proc_available_memory()/1048576];
  NSError *error=nil;
@@ -101,17 +101,30 @@
  void *p=mmap(NULL,n,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON|MAP_JIT,-1,0);
  if(p==MAP_FAILED) [self stage:[NSString stringWithFormat:@"MAP_JIT: %s",strerror(errno)]];
  else { [self inspect:p label:@"MAP_JIT"]; munmap(p,n); }
- [self stage:@"Diagnostics complete; no generated code executed"];
+ [self stage:@"Mapping diagnostics complete"];
+ if(!debugged){ [self stage:@"Execution skipped: CS_DEBUGGED not confirmed"]; return; }
+ p=mmap(NULL,n,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
+ if(p==MAP_FAILED){ [self stage:@"Execution probe allocation failed"]; return; }
+ uint32_t code[]={0x52800540,0xd65f03c0};
+ memcpy(p,code,sizeof(code));
+ if(mprotect(p,n,PROT_READ|PROT_EXEC)!=0){ [self stage:@"Execution probe RX failed"]; munmap(p,n); return; }
+ sys_icache_invalidate(p,sizeof(code));
+ if(![self inspect:p label:@"Execution probe"]){ [self stage:@"Execution skipped: page not executable"]; munmap(p,n); return; }
+ [self stage:@"About to execute 42"];
+ int result=((int (*)(void))p)();
+ [self stage:[NSString stringWithFormat:@"JIT execution: %@ (%d)",result==42?@"PASS":@"FAIL",result]];
+ munmap(p,n);
 }
-- (void)inspect:(void *)p label:(NSString *)label {
+- (BOOL)inspect:(void *)p label:(NSString *)label {
  vm_address_t address=(vm_address_t)p; vm_size_t size=0;
  vm_region_basic_info_data_64_t info={0};
  mach_msg_type_number_t count=VM_REGION_BASIC_INFO_COUNT_64;
  mach_port_t object=MACH_PORT_NULL;
  kern_return_t kr=vm_region_64(mach_task_self(),&address,&size,VM_REGION_BASIC_INFO_64,(vm_region_info_t)&info,&count,&object);
  if(object!=MACH_PORT_NULL) mach_port_deallocate(mach_task_self(),object);
- if(kr!=KERN_SUCCESS || address>(vm_address_t)p || (vm_address_t)p-address>=size){ [self stage:[NSString stringWithFormat:@"%@: region query failed (%d)",label,kr]]; return; }
+ if(kr!=KERN_SUCCESS || address>(vm_address_t)p || (vm_address_t)p-address>=size){ [self stage:[NSString stringWithFormat:@"%@: region query failed (%d)",label,kr]]; return NO; }
  [self stage:[NSString stringWithFormat:@"%@: current %c%c%c max %c%c%c",label,info.protection&VM_PROT_READ?'R':'-',info.protection&VM_PROT_WRITE?'W':'-',info.protection&VM_PROT_EXECUTE?'X':'-',info.max_protection&VM_PROT_READ?'R':'-',info.max_protection&VM_PROT_WRITE?'W':'-',info.max_protection&VM_PROT_EXECUTE?'X':'-']];
+ return (info.protection & VM_PROT_EXECUTE)!=0;
 }
 @end
 int main(int argc,char **argv){ @autoreleasepool { return UIApplicationMain(argc,argv,nil,NSStringFromClass(App.class)); } }

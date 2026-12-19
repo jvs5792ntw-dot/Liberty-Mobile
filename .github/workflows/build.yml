@@ -3,7 +3,7 @@ on:
   push:
     paths:
       - 'Sources/**'
-      - '.github/workflows/**'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
 permissions:
   contents: write
@@ -28,8 +28,8 @@ jobs:
           <key>CFBundleExecutable</key><string>LibertyMobile</string>
           <key>CFBundleName</key><string>Liberty Mobile</string>
           <key>CFBundlePackageType</key><string>APPL</string>
-          <key>CFBundleVersion</key><string>11</string>
-          <key>CFBundleShortVersionString</key><string>0.11</string>
+          <key>CFBundleVersion</key><string>12</string>
+          <key>CFBundleShortVersionString</key><string>0.12</string>
           <key>MinimumOSVersion</key><string>17.0</string>
           <key>UILaunchScreen</key><dict/>
           <key>UIDeviceFamily</key><array><integer>1</integer></array>
@@ -46,5 +46,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v0.11 >/dev/null 2>&1 || gh release create v0.11 --target "$GITHUB_SHA" --title "Liberty Mobile 0.11" --notes "x86 register and conditional branch interpreter tests. Unsigned IPA."
-          gh release upload v0.11 LibertyMobile.ipa --clobber
+          gh release view v0.12 >/dev/null 2>&1 || gh release create v0.12 --target "$GITHUB_SHA" --title "Liberty Mobile 0.12" --notes "Madeira-inspired RW/RX dual mapping diagnostic; no generated execution yet. Unsigned IPA."
+          gh release upload v0.12 LibertyMobile.ipa --clobber

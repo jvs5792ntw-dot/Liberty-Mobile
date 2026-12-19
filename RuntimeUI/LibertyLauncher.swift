@@ -74,6 +74,7 @@ private struct LibertyLauncher: View {
         var options = baseOptions
         options.fpsMode = preset.fpsMode
         options.resolution = preset.resolution
+        if preset == .economy { options.pool = 512; options.aniso = 1 }
         return options
     }
     private func choose(_ profile: LibertyPreset) {
@@ -403,7 +404,7 @@ private struct LibertyLauncher: View {
             }
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
-                    ForEach(["Affichage", "Moteur", "Commandes", "JIT", "À propos"], id: \.self) { item in
+                    ForEach(["Affichage", "Moteur", "Commandes", "JIT", "Diagnostics", "À propos"], id: \.self) { item in
                         Button { category = item } label: {
                             Text(item).font(.system(size: 13, weight: .semibold)).padding(10)
                                 .foregroundStyle(category == item ? ink : .white)
@@ -454,8 +455,10 @@ private struct LibertyLauncher: View {
                 Label(jitReady ? "JIT prêt" : "JIT à activer", systemImage: "bolt.fill").font(.headline)
                 action("Activer le JIT", icon: "bolt", primary: true, action: enableJIT)
                 action("Configuration du JIT", icon: "gearshape", primary: false) { jit.showSetup = true }
+            case "Diagnostics":
+                LibertyDiagnosticsPanel()
             case "À propos":
-                Text("Liberty Mobile 0.20").font(.headline)
+                Text("Liberty Mobile 0.21").font(.headline)
                 Text("Interface indépendante. Moteur de compatibilité : Madeira et ses contributeurs, FEX, Wine et DXMT. Les licences d’origine sont conservées.")
                     .font(.subheadline).foregroundStyle(LibertyTheme.muted)
                 Link("Projet moteur et licences", destination: URL(string: "https://github.com/willfaust/Madeira")!).tint(accent)
@@ -497,5 +500,28 @@ private struct LibertyLauncher: View {
         }
         .padding(.top, 8)
         .foregroundStyle(.white.opacity(0.82))
+    }
+}
+
+private struct LibertyDiagnosticsPanel: View {
+    @State private var files: [URL] = []
+    private func refresh() {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("logs")
+        files = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles])) ?? [])
+            .filter { ["txt", "log", "csv"].contains($0.pathExtension.lowercased()) }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Journaux de sessions").font(.headline)
+            Text("Les journaux du moteur sont conservés après la partie. Partage le fichier de la session concernée.").font(.caption)
+            Button("Actualiser", systemImage: "arrow.clockwise") { refresh() }.buttonStyle(.bordered)
+            if files.isEmpty { Text("Aucun journal trouvé.").font(.caption) }
+            ForEach(files, id: \.self) { url in
+                ShareLink(item: url) {
+                    Label(url.lastPathComponent, systemImage: "square.and.arrow.up").font(.caption).lineLimit(2)
+                }.buttonStyle(.bordered)
+            }
+        }.onAppear { refresh() }
     }
 }

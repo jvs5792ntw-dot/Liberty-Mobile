@@ -112,6 +112,7 @@ private struct LibertyLauncher: View {
                 .padding(.bottom, 6)
                 .frame(width: geometry.size.width, height: geometry.size.height)
             }
+            .frame(width: geometry.size.width, height: geometry.size.height)
             .clipped()
             .statusBarHidden(wide)
         }

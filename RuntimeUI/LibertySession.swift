@@ -2,6 +2,7 @@
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import os
 
 struct LibertyJITSetupView: View {
     @ObservedObject private var coordinator = JITCoordinator.shared
@@ -74,6 +75,8 @@ struct LibertySessionHUD: View {
     @ObservedObject private var model = LibraryModel.shared
     @ObservedObject private var controls = TouchControlsModel.shared
     @State private var forceConfirm = false
+    @State private var diagnosticURL: URL?
+    @State private var diagnosticTick = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     private func record() { LibertyProfileStore.recordSession(model, controls: controls) }
     private func change<T: Equatable>(_ getter: @escaping () -> T, _ setter: @escaping (T) -> Void) -> Binding<T> {
@@ -113,7 +116,18 @@ struct LibertySessionHUD: View {
             }
         }
         .foregroundStyle(.white).preferredColorScheme(.dark).ignoresSafeArea()
-        .onAppear { model.saveCurrentProfile() }
+        .onAppear {
+            model.saveCurrentProfile()
+            let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("logs")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let url = dir.appendingPathComponent("telemetry-\(Int(Date().timeIntervalSince1970)).csv")
+            if (try? Data("timestamp,thermal,available_memory_bytes,fps_mode,loading,menu\n".utf8).write(to: url)) != nil { diagnosticURL = url }
+        }
+        .onReceive(diagnosticTick) { date in
+            guard let url = diagnosticURL, let handle = try? FileHandle(forWritingTo: url) else { return }
+            let line = "\(date.timeIntervalSince1970),\(ProcessInfo.processInfo.thermalState.rawValue),\(os_proc_available_memory()),\(model.fpsMode),\(model.startingScreen),\(model.menu)\n"
+            do { try handle.seekToEnd(); try handle.write(contentsOf: Data(line.utf8)); try handle.close() } catch { try? handle.close() }
+        }
         .onChange(of: model.menu) { _, open in
             LibraryController.shared.configure(enabled: model.enabled, ownsInput: open)
             if !open { model.saveCurrentProfile() }

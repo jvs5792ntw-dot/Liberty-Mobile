@@ -18,6 +18,18 @@ jobs:
           git checkout fbad430410b4075192166172447c859714726de9
           git submodule update --init --recursive
           git submodule status --recursive
+      - name: Adapt Metal atomic intrinsic to runner compiler
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("madeira/dxmt/src/airconv/shaders/air_tessellation.metal")
+          s = p.read_text()
+          old = "__metal_atomic_fetch_add_explicit(out_count, 1, int(memory_order_relaxed), __METAL_MEMORY_SCOPE_THREADGROUP__, __METAL_MEMORY_FLAGS_NONE__)"
+          new = "__metal_atomic_fetch_add_explicit(out_count, 1, int(memory_order_relaxed), __METAL_MEMORY_SCOPE_THREADGROUP__)"
+          assert s.count(old) == 1, "Unexpected upstream shader"
+          p.write_text(s.replace(old, new))
+          PY
+          git -C madeira/dxmt diff
       - name: Build upstream runtime and IPA
         run: |
           cd madeira

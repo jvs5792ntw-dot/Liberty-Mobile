@@ -12,14 +12,27 @@
 #import <Security/Security.h>
 #import <libkern/OSCacheControl.h>
 static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
- uint32_t eax=0; size_t pc=0;
- for(unsigned steps=0;steps<100 && pc<size;steps++){
+ uint32_t regs[8]={0}; size_t pc=0; BOOL zero=NO;
+ for(unsigned steps=0;steps<10000 && pc<size;steps++){
    uint8_t op=code[pc++];
-   if(op==0xc3){ *result=eax; return YES; }
-   if(op==0xb8 || op==0x05 || op==0x2d){
+   if(op==0xc3){ *result=regs[0]; return YES; }
+   if((op>=0xb8 && op<=0xbf)||op==0x05||op==0x2d||op==0x3d){
      if(size-pc<4) return NO;
      uint32_t imm=(uint32_t)code[pc]|((uint32_t)code[pc+1]<<8)|((uint32_t)code[pc+2]<<16)|((uint32_t)code[pc+3]<<24); pc+=4;
-     if(op==0xb8) eax=imm; else if(op==0x05) eax+=imm; else eax-=imm;
+     if(op>=0xb8 && op<=0xbf) regs[op-0xb8]=imm;
+     else if(op==0x05){regs[0]+=imm;zero=regs[0]==0;}
+     else if(op==0x2d){regs[0]-=imm;zero=regs[0]==0;}
+     else zero=regs[0]==imm;
+   } else if(op>=0x48 && op<=0x4f){ unsigned reg=op-0x48; regs[reg]--; zero=regs[reg]==0; }
+   else if(op==0x01 || op==0x89){
+     if(pc>=size) return NO; uint8_t m=code[pc++]; if((m&0xc0)!=0xc0) return NO;
+     unsigned src=(m>>3)&7,dst=m&7;
+     if(op==0x89) regs[dst]=regs[src]; else {regs[dst]+=regs[src];zero=regs[dst]==0;}
+   } else if(op==0x74||op==0x75||op==0xeb){
+     if(pc>=size) return NO; int8_t delta=(int8_t)code[pc++];
+     if(op==0xeb||(op==0x74&&zero)||(op==0x75&&!zero)){
+       int64_t target=(int64_t)pc+delta; if(target<0||(uint64_t)target>=size) return NO; pc=(size_t)target;
+     }
    } else return NO;
  }
  return NO;
@@ -35,7 +48,7 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
  UITextView *log=[UITextView new]; log.editable=NO; log.font=[UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightRegular]; log.translatesAutoresizingMaskIntoConstraints=NO;
  [vc.view addSubview:log]; [NSLayoutConstraint activateConstraints:@[[log.topAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.topAnchor constant:60],[log.bottomAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.bottomAnchor],[log.leadingAnchor constraintEqualToAnchor:vc.view.leadingAnchor constant:16],[log.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor constant:-16]]];
  id<MTLDevice> gpu=MTLCreateSystemDefaultDevice();
- log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.10\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
+ log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.11\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
  NSMutableString *report=[log.text mutableCopy];
  [report appendFormat:@"Available process memory: %zu MiB\n",os_proc_available_memory()/1048576];
  NSError *error=nil;
@@ -59,6 +72,14 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
  [report appendFormat:@"x86 interpreter arithmetic: %@ (%u, expected 42)\n",ok && result==42?@"PASS":@"FAIL",result];
  const uint8_t invalid[]={0xb8,1};
  [report appendFormat:@"x86 truncated instruction rejection: %@\n",!runX86(invalid,sizeof(invalid),&result)?@"PASS":@"FAIL"];
+ const uint8_t loop[]={0xb8,0,0,0,0,0xb9,6,0,0,0,0xba,7,0,0,0,0x01,0xd0,0x49,0x75,0xfb,0xc3};
+ result=0; ok=runX86(loop,sizeof(loop),&result);
+ [report appendFormat:@"x86 register loop: %@ (%u, expected 42)\n",ok&&result==42?@"PASS":@"FAIL",result];
+ const uint8_t compare[]={0xb8,42,0,0,0,0x3d,42,0,0,0,0x74,5,0xb8,0,0,0,0,0xc3};
+ result=0; ok=runX86(compare,sizeof(compare),&result);
+ [report appendFormat:@"x86 conditional branch: %@\n",ok&&result==42?@"PASS":@"FAIL"];
+ const uint8_t infinite[]={0xeb,0xfe};
+ [report appendFormat:@"x86 instruction budget: %@\n",!runX86(infinite,sizeof(infinite),&result)?@"PASS":@"FAIL"];
  [report appendString:@"JIT: waiting for manual test\n"];
  log.text=report;
  UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];

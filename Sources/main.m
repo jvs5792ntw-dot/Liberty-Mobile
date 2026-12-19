@@ -7,6 +7,8 @@
 #import <string.h>
 #import <sys/sysctl.h>
 #import <sys/proc.h>
+#import <dlfcn.h>
+#import <Security/Security.h>
 #import <libkern/OSCacheControl.h>
 @interface App : UIResponder <UIApplicationDelegate>
 @property UIWindow *window;
@@ -19,7 +21,7 @@
  UITextView *log=[UITextView new]; log.editable=NO; log.font=[UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightRegular]; log.translatesAutoresizingMaskIntoConstraints=NO;
  [vc.view addSubview:log]; [NSLayoutConstraint activateConstraints:@[[log.topAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.topAnchor constant:60],[log.bottomAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.bottomAnchor],[log.leadingAnchor constraintEqualToAnchor:vc.view.leadingAnchor constant:16],[log.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor constant:-16]]];
  id<MTLDevice> gpu=MTLCreateSystemDefaultDevice();
- log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.4\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
+ log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.5\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
  NSMutableString *report=[log.text mutableCopy];
  [report appendFormat:@"Available process memory: %zu MiB\n",os_proc_available_memory()/1048576];
  NSError *error=nil;
@@ -59,15 +61,41 @@
  if(sysctl(mib,4,&info,&len,NULL,0)==0 && len>0)
    [self stage:(info.kp_proc.p_flag & P_TRACED)?@"Debugger attached: YES":@"Debugger attached: NO (may have detached)"];
  else [self stage:@"Debugger status unavailable"];
+ typedef int (*CSOps)(pid_t,unsigned int,void *,size_t);
+ CSOps cs=(CSOps)dlsym(RTLD_DEFAULT,"csops");
+ uint32_t flags=0;
+ BOOL debugged=NO;
+ if(cs && cs(getpid(),0,&flags,sizeof(flags))==0){
+   debugged=(flags & 0x10000000u)!=0;
+   [self stage:[NSString stringWithFormat:@"CS flags: 0x%08x; CS_DEBUGGED: %@",flags,debugged?@"YES":@"NO"]];
+ } else [self stage:@"CS flags unavailable"];
+ typedef CFTypeRef (*TaskCreate)(CFAllocatorRef);
+ typedef CFTypeRef (*TaskEntitlement)(CFTypeRef,CFStringRef,CFErrorRef *);
+ TaskCreate create=(TaskCreate)dlsym(RTLD_DEFAULT,"SecTaskCreateFromSelf");
+ TaskEntitlement entitlement=(TaskEntitlement)dlsym(RTLD_DEFAULT,"SecTaskCopyValueForEntitlement");
+ CFTypeRef task=create?create(kCFAllocatorDefault):NULL;
+ if(task && entitlement){
+   for(NSString *key in @[@"get-task-allow",@"com.apple.security.get-task-allow",@"com.apple.security.cs.allow-jit",@"dynamic-codesigning",@"com.apple.developer.kernel.increased-memory-limit"]){
+     CFErrorRef err=NULL;
+     CFTypeRef value=entitlement(task,(__bridge CFStringRef)key,&err);
+     [self stage:[NSString stringWithFormat:@"%@: %@",key,value?(__bridge id)value:(err?@"unavailable":@"absent")]];
+     if(value) CFRelease(value); if(err) CFRelease(err);
+   }
+ } else [self stage:@"Entitlement inspection unavailable"];
+ if(task) CFRelease(task);
  size_t n=(size_t)getpagesize();
- [self stage:@"Trying MAP_JIT"];
  void *p=mmap(NULL,n,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON|MAP_JIT,-1,0);
- if(p==MAP_FAILED){ [self stage:[NSString stringWithFormat:@"MAP_JIT failed: %s",strerror(errno)]]; return; }
- [self stage:@"MAP_JIT allocated; writing instructions"];
+ if(p==MAP_FAILED) [self stage:[NSString stringWithFormat:@"MAP_JIT: %s",strerror(errno)]];
+ else { [self stage:@"MAP_JIT: allocated"]; munmap(p,n); }
+ p=mmap(NULL,n,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
+ if(p==MAP_FAILED){ [self stage:[NSString stringWithFormat:@"RW mmap: %s",strerror(errno)]]; return; }
  uint32_t code[]={0x52800540,0xd65f03c0};
  memcpy(p,code,sizeof(code));
  sys_icache_invalidate(p,sizeof(code));
- [self stage:@"About to execute MAP_JIT code"];
+ if(mprotect(p,n,PROT_READ|PROT_EXEC)!=0){ [self stage:[NSString stringWithFormat:@"RW to RX: %s",strerror(errno)]]; munmap(p,n); return; }
+ [self stage:@"RW to RX: OK"];
+ if(!debugged){ [self stage:@"Execution skipped: CS_DEBUGGED not confirmed"]; munmap(p,n); return; }
+ [self stage:@"About to execute RW to RX code"];
  int result=((int (*)(void))p)();
  [self stage:[NSString stringWithFormat:@"JIT execution: %@ (%d)",result==42?@"PASS":@"FAIL",result]];
  munmap(p,n);

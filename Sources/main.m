@@ -63,7 +63,7 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
  UITextView *log=[UITextView new]; log.editable=NO; log.font=[UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightRegular]; log.translatesAutoresizingMaskIntoConstraints=NO;
  [vc.view addSubview:log]; [NSLayoutConstraint activateConstraints:@[[log.topAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.topAnchor constant:60],[log.bottomAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.bottomAnchor],[log.leadingAnchor constraintEqualToAnchor:vc.view.leadingAnchor constant:16],[log.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor constant:-16]]];
  id<MTLDevice> gpu=MTLCreateSystemDefaultDevice();
- log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.15\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
+ log.text=[NSString stringWithFormat:@"LIBERTY MOBILE 0.16\niOS %@\nRAM: %llu MiB\nMetal: %@\n",UIDevice.currentDevice.systemVersion,NSProcessInfo.processInfo.physicalMemory/1048576,gpu.name ?: @"Unavailable"];
  NSMutableString *report=[log.text mutableCopy];
  [report appendFormat:@"Available process memory: %zu MiB\n",os_proc_available_memory()/1048576];
  NSError *error=nil;
@@ -206,6 +206,11 @@ static BOOL runX86(const uint8_t *code,size_t size,uint32_t *result){
        sigaction(SIGTRAP,&old,NULL);
        [self stage:[NSString stringWithFormat:@"Debugger preparation returned: %p",prepared]];
        if(prepared!=(void *)rx || ![self inspect:(void *)rx label:@"RX after preparation"]){[self stage:@"Preparation not confirmed; execution skipped"];vm_deallocate(mach_task_self(),rx,n);vm_deallocate(mach_task_self(),rw,n);mach_port_deallocate(mach_task_self(),entry);return;}
+       uint32_t actual[2]={0}; memcpy(actual,(void *)rx,sizeof(actual));
+       [self stage:[NSString stringWithFormat:@"RX after prepare: %08x %08x; expected %08x %08x",actual[0],actual[1],code[0],code[1]]];
+       [self stage:[NSString stringWithFormat:@"RW after prepare: %08x %08x",((uint32_t *)rw)[0],((uint32_t *)rw)[1]]];
+       if(memcmp(actual,code,sizeof(code))!=0){[self stage:@"Prepared page content changed; execution skipped"];vm_deallocate(mach_task_self(),rx,n);vm_deallocate(mach_task_self(),rw,n);mach_port_deallocate(mach_task_self(),entry);return;}
+       sys_icache_invalidate((void *)rx,sizeof(code));
        [self stage:@"About to execute dual-map code (42)"];
        int (*probe)(void)=(int (*)(void))rx;
        int value=probe();

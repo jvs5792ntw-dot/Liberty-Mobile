@@ -33,8 +33,8 @@ jobs:
           <key>CFBundleExecutable</key><string>LibertyMobile</string>
           <key>CFBundleName</key><string>Liberty Mobile</string>
           <key>CFBundlePackageType</key><string>APPL</string>
-          <key>CFBundleVersion</key><string>16</string>
-          <key>CFBundleShortVersionString</key><string>0.16</string>
+          <key>CFBundleVersion</key><string>17</string>
+          <key>CFBundleShortVersionString</key><string>0.17</string>
           <key>MinimumOSVersion</key><string>17.0</string>
           <key>LSApplicationQueriesSchemes</key><array><string>stikdebug</string></array>
           <key>UILaunchScreen</key><dict/>
@@ -52,5 +52,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v0.16 >/dev/null 2>&1 || gh release create v0.16 --target "$GITHUB_SHA" --title "Liberty Mobile 0.16" --notes "External StikDebug session with pinned Madeira script; diagnostic only. Unsigned IPA."
-          gh release upload v0.16 LibertyMobile.ipa --clobber
+          gh release view v0.17 >/dev/null 2>&1 || gh release create v0.17 --target "$GITHUB_SHA" --title "Liberty Mobile 0.17" --notes "External StikDebug session with pinned Madeira script; diagnostic only. Unsigned IPA."
+          gh release upload v0.17 LibertyMobile.ipa --clobber

@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - '.github/workflows/madeira.yml'
+      - 'RuntimeUI/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,6 +12,10 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 350
     steps:
+      - name: Checkout Liberty Mobile launcher sources
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Fetch pinned Madeira and its runtime forks
         run: |
           git clone https://github.com/willfaust/Madeira.git madeira
@@ -100,6 +105,8 @@ jobs:
           icon = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b"")
           (root / "Madeira/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png").write_bytes(icon)
           PY
+      - name: Integrate the Liberty Mobile launcher
+        run: python3 RuntimeUI/integrate.py madeira
       - name: Select cache keys from actual SDK and pinned sources
         id: sdk
         run: |
@@ -215,6 +222,8 @@ jobs:
               main = plistlib.loads(archive.read(prefix + "Info.plist"))
               assert main["CFBundleIdentifier"] == expected, main
               assert main["CFBundleDisplayName"] == "Liberty Mobile", main
+              assert main["CFBundleShortVersionString"] == "0.19.0", main
+              assert archive.read(prefix + "Assets.car"), "Missing compiled app assets"
               schemes = [s for item in main["CFBundleURLTypes"] for s in item["CFBundleURLSchemes"]]
               assert schemes == ["libertymobile-runtime"], schemes
               extensions = []

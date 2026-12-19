@@ -25,7 +25,7 @@ jobs:
           git -C /tmp/madeira-jit-source fetch --depth 1 origin fbad430410b4075192166172447c859714726de9
           git -C /tmp/madeira-jit-source checkout FETCH_HEAD
           cp /tmp/madeira-jit-source/app/Madeira/madeira-jit.js "$APP/"
-          cp /tmp/madeira-jit-source/LICENSE* "$APP/" 
+          cp -R /tmp/madeira-jit-source/LICENSE* "$APP/" 
           cat > "$APP/Info.plist" <<'EOF'
           <?xml version="1.0" encoding="UTF-8"?>
           <plist version="1.0"><dict>

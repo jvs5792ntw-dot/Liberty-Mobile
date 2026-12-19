@@ -73,7 +73,7 @@ project = runtime / "app" / "Madeira.xcodeproj" / "project.pbxproj"
 p = project.read_text()
 assert p.count("MARKETING_VERSION = 0.2.0;") == 4
 assert p.count("CURRENT_PROJECT_VERSION = 5;") == 4
-p = p.replace("MARKETING_VERSION = 0.2.0;", "MARKETING_VERSION = 0.20.0;")
-p = p.replace("CURRENT_PROJECT_VERSION = 5;", "CURRENT_PROJECT_VERSION = 20;")
+p = p.replace("MARKETING_VERSION = 0.2.0;", "MARKETING_VERSION = 0.21.0;")
+p = p.replace("CURRENT_PROJECT_VERSION = 5;", "CURRENT_PROJECT_VERSION = 21;")
 project.write_text(p)
-print("Liberty 0.20: independent launcher, custom profiles, session HUD and JIT setup integrated.")
+print("Liberty 0.21: independent launcher, custom profiles, session HUD and JIT setup integrated.")

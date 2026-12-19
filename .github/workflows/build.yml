@@ -28,8 +28,8 @@ jobs:
           <key>CFBundleExecutable</key><string>LibertyMobile</string>
           <key>CFBundleName</key><string>Liberty Mobile</string>
           <key>CFBundlePackageType</key><string>APPL</string>
-          <key>CFBundleVersion</key><string>8</string>
-          <key>CFBundleShortVersionString</key><string>0.8</string>
+          <key>CFBundleVersion</key><string>9</string>
+          <key>CFBundleShortVersionString</key><string>0.9</string>
           <key>MinimumOSVersion</key><string>17.0</string>
           <key>UILaunchScreen</key><dict/>
           <key>UIDeviceFamily</key><array><integer>1</integer></array>
@@ -46,5 +46,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v0.8 >/dev/null 2>&1 || gh release create v0.8 --target "$GITHUB_SHA" --title "Liberty Mobile 0.8" --notes "Guarded ARM64 execution probe. Unsigned IPA."
-          gh release upload v0.8 LibertyMobile.ipa --clobber
+          gh release view v0.9 >/dev/null 2>&1 || gh release create v0.9 --target "$GITHUB_SHA" --title "Liberty Mobile 0.9" --notes "Compare untouched and written page protections at each stage. Unsigned IPA."
+          gh release upload v0.9 LibertyMobile.ipa --clobber

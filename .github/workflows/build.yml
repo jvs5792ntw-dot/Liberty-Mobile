@@ -21,6 +21,11 @@ jobs:
           APP=Payload/LibertyMobile.app
           mkdir -p "$APP"
           xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=17.0 -fobjc-arc -framework UIKit -framework Foundation -framework Metal -framework Security Sources/main.m -o "$APP/LibertyMobile"
+          git clone --depth 1 https://github.com/willfaust/Madeira.git /tmp/madeira-jit-source
+          git -C /tmp/madeira-jit-source fetch --depth 1 origin fbad430410b4075192166172447c859714726de9
+          git -C /tmp/madeira-jit-source checkout FETCH_HEAD
+          cp /tmp/madeira-jit-source/app/Madeira/madeira-jit.js "$APP/"
+          cp /tmp/madeira-jit-source/LICENSE* "$APP/" 
           cat > "$APP/Info.plist" <<'EOF'
           <?xml version="1.0" encoding="UTF-8"?>
           <plist version="1.0"><dict>
@@ -28,9 +33,10 @@ jobs:
           <key>CFBundleExecutable</key><string>LibertyMobile</string>
           <key>CFBundleName</key><string>Liberty Mobile</string>
           <key>CFBundlePackageType</key><string>APPL</string>
-          <key>CFBundleVersion</key><string>14</string>
-          <key>CFBundleShortVersionString</key><string>0.14</string>
+          <key>CFBundleVersion</key><string>15</string>
+          <key>CFBundleShortVersionString</key><string>0.15</string>
           <key>MinimumOSVersion</key><string>17.0</string>
+          <key>LSApplicationQueriesSchemes</key><array><string>stikdebug</string></array>
           <key>UILaunchScreen</key><dict/>
           <key>UIDeviceFamily</key><array><integer>1</integer></array>
           </dict></plist>
@@ -46,5 +52,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v0.14 >/dev/null 2>&1 || gh release create v0.14 --target "$GITHUB_SHA" --title "Liberty Mobile 0.14" --notes "Debugger page preparation diagnostic before execution. Unsigned IPA."
-          gh release upload v0.14 LibertyMobile.ipa --clobber
+          gh release view v0.15 >/dev/null 2>&1 || gh release create v0.15 --target "$GITHUB_SHA" --title "Liberty Mobile 0.15" --notes "External StikDebug session with pinned Madeira script; diagnostic only. Unsigned IPA."
+          gh release upload v0.15 LibertyMobile.ipa --clobber

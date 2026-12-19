@@ -33,6 +33,77 @@ jobs:
               fi''')
           p.write_text(s)
           PY
+      - name: Select cache keys from actual SDK and pinned sources
+        id: sdk
+        run: |
+          cd madeira
+          bash tools/build/ci-input-key.sh
+      - name: Install native build prerequisites
+        run: |
+          brew install cmake ninja meson pkg-config autoconf automake libtool bison flex sevenzip llvm
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+      - name: Restore LLVM
+        id: llvm
+        uses: actions/cache/restore@v4
+        with:
+          key: liberty-v1-${{ runner.arch }}-${{ steps.sdk.outputs.key }}-llvm-${{ hashFiles('madeira/tools/build/build-llvm-ios.sh') }}
+          path: |
+            madeira/toolchains/llvm-ios-build/.madeira-cache.sha256
+            madeira/toolchains/llvm-ios-build/lib/*.a
+            madeira/toolchains/llvm-ios-build/include
+            madeira/toolchains/llvm-project/llvm/include
+      - name: Build LLVM independently
+        if: steps.llvm.outputs.cache-hit != 'true'
+        run: cd madeira && bash tools/build/build-llvm-ios.sh
+      - name: Save LLVM before remaining build
+        if: steps.llvm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.llvm.outputs.cache-primary-key }}
+          path: |
+            madeira/toolchains/llvm-ios-build/.madeira-cache.sha256
+            madeira/toolchains/llvm-ios-build/lib/*.a
+            madeira/toolchains/llvm-ios-build/include
+            madeira/toolchains/llvm-project/llvm/include
+      - name: Restore FEX
+        id: fex
+        uses: actions/cache/restore@v4
+        with:
+          key: liberty-v1-${{ runner.arch }}-${{ steps.sdk.outputs.key }}-fex-1dc6ed4932bd231df1c53dd7b8043ffdee0ac34a-${{ hashFiles('madeira/tools/build/build-fex-ios.sh', 'madeira/build/fex-ios/build.sh') }}
+          path: |
+            madeira/FEX/build-ios
+            !madeira/FEX/build-ios/**/*.o
+      - name: Build FEX independently
+        if: steps.fex.outputs.cache-hit != 'true'
+        run: cd madeira && bash tools/build/build-fex-ios.sh
+      - name: Save FEX before remaining build
+        if: steps.fex.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.fex.outputs.cache-primary-key }}
+          path: |
+            madeira/FEX/build-ios
+            !madeira/FEX/build-ios/**/*.o
+      - name: Restore Wine
+        id: wine
+        uses: actions/cache/restore@v4
+        with:
+          key: liberty-v1-${{ runner.arch }}-${{ steps.sdk.outputs.key }}-wine-ddf92babc5ba71f4586cc4713f5a8eb39f63d39b-${{ hashFiles('madeira/tools/build/build-wine.sh', 'madeira/tools/build/setup-llvm-mingw.sh') }}
+          path: |
+            madeira/wine/build-macos
+            madeira/wine/build-arm64ec
+      - name: Build Wine independently
+        if: steps.wine.outputs.cache-hit != 'true'
+        run: cd madeira && bash tools/build/build-wine.sh
+      - name: Save Wine before remaining build
+        if: steps.wine.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.wine.outputs.cache-primary-key }}
+          path: |
+            madeira/wine/build-macos
+            madeira/wine/build-arm64ec
       - name: Build upstream runtime and IPA
         run: |
           cd madeira

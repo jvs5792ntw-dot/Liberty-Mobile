@@ -1,0 +1,8 @@
+# Liberty Mobile 0.30 — native launcher
+Base: Liberty Pro Max, original GTAIV.exe 1.0.8.0. Preserve upstream engine, license and credits.
+Landscape launcher: black sidebar with three campaign entries, grayscale city background, large game title and Play button, continue/new game selector, horizontally scrolling illustrated performance cards. Tabs Games, Data, Settings. French and English labels.
+Campaigns: IV always available when base data valid; detect TLAD and TBoGT separately, disable missing campaigns with explanation; never silently load another campaign's save. Validate base-only and both-DLC configurations on device before claiming support.
+Profiles (initial proposals, not measured): economy 30 FPS at half resolution, balanced 40 FPS at two-thirds, performance 60 FPS at two-thirds, custom. Preserve native resolution choices, SMAA/TAA/off, sharpening, console gamma, frame limit, touch controls, language, intro skip, mods, shader compilation, episode radio and other upstream options. Do not carry Wine/FEX/JIT settings into native UI.
+Reference benchmark from user: 58.20 FPS at reported 1912x880, low settings, SMAA, 60 Hz; water 30–40 FPS in gameplay. Do not infer actual CPU/GPU utilization from game counters.
+Build private user-owned executable and generated game code outside public repository. Keep public source free of proprietary game assets. Separate app identity from existing Madeira and Liberty Pro Max installs.
+Acceptance: launch all installed campaigns, base-only launch, save isolation, controller/touch, profiles applied to real engine, no performance regression against upstream baseline.

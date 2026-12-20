@@ -26,6 +26,12 @@ source = source[:a] + "    var body: some View { LibertySessionHUD() }\n" + sour
 # The new session menu owns these live preferences, including the log visibility.
 source = once(source, 'if MadeiraConfig.flag("MADEIRA_SESSION_TOOLS") { entry.display = displayMode.rawValue }',
               'entry.display = displayMode.rawValue; entry.liveLogs = liveLogs')
+# Share the GPU meter with Liberty's comparison logger; the overlay must not
+# disable it when it is hidden or when its own GPU field is off.
+source = once(source, 'UIDevice.current.isBatteryMonitoringEnabled = false; madeira_gpu_meter_enable(0)',
+              'UIDevice.current.isBatteryMonitoringEnabled = false; madeira_gpu_meter_enable(LibertyTelemetry.measuringGPU ? 1 : 0)')
+source = once(source, 'madeira_gpu_meter_enable(model.overlayFields.contains("GPU") ? 1 : 0)',
+              'madeira_gpu_meter_enable((LibertyTelemetry.measuringGPU || model.overlayFields.contains("GPU")) ? 1 : 0)')
 # Keep the compatibility backend, legal notices and protocol names intact.
 source = source.replace('static let title = "Madeira"', 'static let title = "Liberty"')
 source = source.replace("Copy files into Madeira/wine/drive_c using Files.", "Copy files into Liberty Mobile/wine/drive_c using Files.")
@@ -73,7 +79,7 @@ project = runtime / "app" / "Madeira.xcodeproj" / "project.pbxproj"
 p = project.read_text()
 assert p.count("MARKETING_VERSION = 0.2.0;") == 4
 assert p.count("CURRENT_PROJECT_VERSION = 5;") == 4
-p = p.replace("MARKETING_VERSION = 0.2.0;", "MARKETING_VERSION = 0.21.0;")
-p = p.replace("CURRENT_PROJECT_VERSION = 5;", "CURRENT_PROJECT_VERSION = 21;")
+p = p.replace("MARKETING_VERSION = 0.2.0;", "MARKETING_VERSION = 0.22.0;")
+p = p.replace("CURRENT_PROJECT_VERSION = 5;", "CURRENT_PROJECT_VERSION = 22;")
 project.write_text(p)
-print("Liberty 0.21: independent launcher, custom profiles, session HUD and JIT setup integrated.")
+print("Liberty 0.22: native frame metrics, CPU/GPU diagnostics and comparison markers integrated.")

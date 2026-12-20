@@ -509,12 +509,16 @@ private struct LibertyDiagnosticsPanel: View {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("logs")
         files = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles])) ?? [])
             .filter { ["txt", "log", "csv"].contains($0.pathExtension.lowercased()) }
-            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+            .sorted {
+                let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                return a == b ? $0.lastPathComponent > $1.lastPathComponent : a > b
+            }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Journaux de sessions").font(.headline)
-            Text("Les journaux du moteur sont conservés après la partie. Partage le fichier de la session concernée.").font(.caption)
+            Text("Les FPS réels et les temps d’image sont enregistrés automatiquement. Pour mesurer le GPU aussi, marque Vue ville ou Vue eau dans le menu en jeu. Après la partie, partage le CSV telemetry-022 et le journal du moteur correspondant.").font(.caption)
             Button("Actualiser", systemImage: "arrow.clockwise") { refresh() }.buttonStyle(.bordered)
             if files.isEmpty { Text("Aucun journal trouvé.").font(.caption) }
             ForEach(files, id: \.self) { url in

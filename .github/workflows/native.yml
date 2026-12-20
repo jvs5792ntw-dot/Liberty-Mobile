@@ -1,0 +1,37 @@
+name: Liberty Native toolchain
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/native.yml'
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - name: Fetch pinned open source port
+        run: |
+          git clone https://github.com/Awis13/liberty-pro-max native
+          git -C native checkout b515cade449b93d44f098a3db8e2619063ad6d2b
+          git clone --branch liberty https://github.com/Awis13/x86recomp native/vendor/x86recomp
+          git -C native/vendor/x86recomp checkout 81f4bd71c2bf61ebb39fc3ec361c2be406ad91e3
+      - name: Host toolchain
+        run: brew install cmake ninja sdl3 ffmpeg llvm@22 glslang spirv-cross
+      - name: Build static translation tool
+        working-directory: native
+        run: |
+          cmake --preset release
+          cmake --build --preset release --target recomp_lift
+          test -x out/build/release/x86recomp/tools/lifter/recomp_lift
+      - name: Build iOS dependencies
+        working-directory: native
+        run: PLATFORMS=ios zsh tools/apple_deps.sh
+      - name: Configure iOS ARM64
+        working-directory: native
+        run: cmake --preset iphoneos
+      - name: Record baseline
+        run: |
+          echo 'Toolchain baseline only; no game executable or generated game code supplied.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Full game compilation requires the user-owned original GTAIV.exe 1.0.8.0.' >> "$GITHUB_STEP_SUMMARY"
